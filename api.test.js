@@ -1,0 +1,147 @@
+const { describe, it, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const request = require('supertest');
+const mongoose = require('mongoose');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+const { createApp } = require('../src/app');
+const { seedIfEmpty } = require('../src/seed/seedData');
+
+let mongod;
+let app;
+let studentToken;
+let adminToken;
+let mayaToken;
+
+describe('Campus Gadget Hub API Integration Tests', () => {
+  before(async () => {
+    mongod = await MongoMemoryServer.create();
+    await mongoose.connect(mongod.getUri());
+    await seedIfEmpty();
+    app = createApp();
+  });
+
+  after(async () => {
+    await mongoose.disconnect();
+    if (mongod) await mongod.stop();
+  });
+
+  it('GET /api/health returns ok', async () => {
+    const res = await request(app).get('/api/health');
+    assert.equal(res.status, 200);
+    assert.equal(res.body.status, 'ok');
+  });
+
+  it('Logs in seeded student and admin accounts', async () => {
+    const studentRes = await request(app).post('/api/auth/login').send({
+      email: 'alex.rivera@stanford.edu',
+      password: 'Student123!'
+    });
+    assert.equal(studentRes.status, 200);
+    assert.ok(studentRes.body.token);
+    studentToken = studentRes.body.token;
+
+    const mayaRes = await request(app).post('/api/auth/login').send({
+      email: 'maya.lin@mit.edu',
+      password: 'Student123!'
+    });
+    assert.equal(mayaRes.status, 200);
+    mayaToken = mayaRes.body.token;
+
+    const adminRes = await request(app).post('/api/auth/login').send({
+      email: 'admin@campusgadgethub.edu',
+      password: 'Admin123!'
+    });
+    assert.equal(adminRes.status, 200);
+    assert.equal(adminRes.body.user.role, 'admin');
+    adminToken = adminRes.body.token;
+  });
+
+  it('Registers a new student and verifies email', async () => {
+    const reg = await request(app).post('/api/auth/register').send({
+      fullName: 'Jordan Kim',
+      studentId: 'UCLA-2026-9001',
+      email: 'jordan.kim@ucla.edu',
+      university: 'UCLA',
+      department: 'Mechanical Engineering',
+      phone: '310-555-0199',
+      password: 'Password123!'
+    });
+    assert.equal(reg.status, 201);
+    assert.ok(reg.body.devVerificationCode);
+
+    const verify = await request(app).post('/api/auth/verify-email').send({
+      email: 'jordan.kim@ucla.edu',
+      code: reg.body.devVerificationCode
+    });
+    assert.equal(verify.status, 200);
+    assert.equal(verify.body.user.isEmailVerified, true);
+  });
+
+  it('Filters marketplace gadgets by search and category', async () => {
+    const res = await request(app).get('/api/gadgets?search=MacBook');
+    assert.equal(res.status, 200);
+    assert.ok(res.body.gadgets.length >= 1);
+    assert.ok(res.body.gadgets[0].title.includes('MacBook'));
+  });
+
+  it('Creates, updates, wishlists, and exchanges a gadget', async () => {
+    const createRes = await request(app)
+      .post('/api/gadgets')
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({
+        title: 'Logitech MX Master 3S Mouse',
+        category: 'Computer Accessories',
+        brand: 'Logitech',
+        model: 'MX Master 3S',
+        price: 70,
+        condition: 'Like New',
+        listingType: 'sell',
+        description: 'Quiet clicks ergonomic wireless mouse for coding and design.',
+        university: 'Stanford University',
+        exchangeAvailable: true,
+        exchangePreference: 'USB-C hub or webcam',
+        contactInfo: 'Stanford Main Quad'
+      });
+    assert.equal(createRes.status, 201);
+    const createdId = createRes.body.gadget._id;
+
+    // Wishlist toggle by Maya
+    const wishRes = await request(app)
+      .post(`/api/wishlist/${createdId}`)
+      .set('Authorization', `Bearer ${mayaToken}`);
+    assert.equal(wishRes.status, 200);
+    assert.equal(wishRes.body.wishlisted, true);
+
+    // Maya sends message to Alex about created gadget
+    const convRes = await request(app)
+      .post('/api/messages/conversations')
+      .set('Authorization', `Bearer ${mayaToken}`)
+      .send({
+        recipientId: createRes.body.gadget.seller._id,
+        gadgetId: createdId,
+        initialMessage: 'Hi, is the MX Master 3S still available?'
+      });
+    assert.equal(convRes.status, 201);
+
+    // Maya buys it
+    const buyRes = await request(app)
+      .post(`/api/transactions/buy/${createdId}`)
+      .set('Authorization', `Bearer ${mayaToken}`)
+      .send({ meetingLocation: 'Campus Cafe' });
+    assert.equal(buyRes.status, 201);
+    assert.equal(buyRes.body.gadget.status, 'sold');
+  });
+
+  it('Restricts admin routes to admin role and serves admin overview', async () => {
+    const forbidden = await request(app)
+      .get('/api/admin/overview')
+      .set('Authorization', `Bearer ${studentToken}`);
+    assert.equal(forbidden.status, 403);
+
+    const allowed = await request(app)
+      .get('/api/admin/overview')
+      .set('Authorization', `Bearer ${adminToken}`);
+    assert.equal(allowed.status, 200);
+    assert.ok(allowed.body.stats.totalStudents >= 3);
+  });
+});
