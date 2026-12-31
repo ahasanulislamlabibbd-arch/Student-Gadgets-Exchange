@@ -98,6 +98,7 @@ export default function ProfilePage() {
   const handleRequestVerification = async () => {
     try {
       const res = await api.post('/auth/request-verification');
+      if (res.data.token) localStorage.setItem('cgh_token', res.data.token);
       setUser(res.data.user);
       showToast(res.data.message, 'success');
     } catch (err) {
@@ -112,6 +113,7 @@ export default function ProfilePage() {
       Object.entries(profileForm).forEach(([k, v]) => fd.append(k, v));
       if (avatarFile) fd.append('profilePicture', avatarFile);
       const res = await api.put('/auth/profile', fd);
+      if (res.data.token) localStorage.setItem('cgh_token', res.data.token);
       setUser(res.data.user);
       showToast('Profile updated!', 'success');
     } catch (err) {
@@ -123,6 +125,7 @@ export default function ProfilePage() {
     e.preventDefault();
     try {
       const res = await api.put('/auth/change-password', pwForm);
+      if (res.data.token) localStorage.setItem('cgh_token', res.data.token);
       showToast(res.data.message, 'success');
       setPwForm({ currentPassword: '', newPassword: '' });
     } catch (err) {

@@ -1,7 +1,28 @@
+const crypto = require('crypto');
+const path = require('path');
 const express = require('express');
 const jwt = require('jsonwebtoken');
+const multer = require('multer');
 const { getJwtSecret, signToken } = require('../middleware/auth');
 const { applyStandardMiddleware, attachErrorHandler } = require('../app');
+
+const ALLOWED_AVATAR_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+const ALLOWED_AVATAR_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+const demoUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 5 * 1024 * 1024,
+    files: 1
+  },
+  fileFilter(_req, file, cb) {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (!ALLOWED_AVATAR_EXTENSIONS.has(ext) || !ALLOWED_AVATAR_MIMES.has(file.mimetype)) {
+      return cb(new Error('Only JPG, JPEG, PNG, and WEBP image files are allowed.'));
+    }
+    cb(null, true);
+  }
+});
 
 const CATEGORIES = [
   { _id: 'demo-cat-smartphones', name: 'Smartphones', slug: 'smartphones', icon: 'Smartphone', description: 'Unlocked phones & student-friendly flagships', sortOrder: 1, isActive: true },
@@ -91,8 +112,36 @@ const DEMO_USERS = [
 ];
 
 function toPublicUser(user) {
-  const { demoPassword: _secret, ...safeUser } = user;
+  const {
+    demoPassword: _secret,
+    emailVerificationCode: _code,
+    resetPasswordToken: _resetToken,
+    resetPasswordExpires: _resetExp,
+    ...safeUser
+  } = user;
   return safeUser;
+}
+
+function generateSixDigitCode() {
+  return String(crypto.randomInt(100000, 999999));
+}
+
+function createCodeDigest(email, code) {
+  return crypto
+    .createHmac('sha256', getJwtSecret())
+    .update(`${String(email).trim().toLowerCase()}:${String(code).trim()}`)
+    .digest('hex');
+}
+
+function extractBearerPayload(req) {
+  try {
+    const authHeader = req.headers.authorization || '';
+    if (!authHeader.startsWith('Bearer ')) return null;
+    const token = authHeader.slice(7).trim();
+    return jwt.verify(token, getJwtSecret());
+  } catch {
+    return null;
+  }
 }
 
 const DEMO_SELLERS = {
@@ -648,25 +697,6 @@ function getDemoGadgetById(id) {
   return { gadget, related, demoMode: true };
 }
 
-function protectDemo(req, res, next) {
-  try {
-    const authHeader = req.headers.authorization || '';
-    if (!authHeader.startsWith('Bearer ')) {
-      return res.status(401).json({ message: 'Authentication required. Please log in.' });
-    }
-    const token = authHeader.slice(7).trim();
-    const decoded = jwt.verify(token, getJwtSecret());
-    const found = DEMO_USERS.find((u) => u._id === decoded.id);
-    if (!found) {
-      return res.status(401).json({ message: 'Account no longer exists.' });
-    }
-    req.user = toPublicUser(found);
-    next();
-  } catch {
-    return res.status(401).json({ message: 'Invalid or expired authentication token.' });
-  }
-}
-
 function requireDemoAdmin(req, res, next) {
   if (!req.user || req.user.role !== 'admin') {
     return res.status(403).json({ message: 'Administrator access required.' });
@@ -674,7 +704,7 @@ function requireDemoAdmin(req, res, next) {
   next();
 }
 
-function buildStudentDashboard(user) {
+function buildStudentDashboard(user, notificationsByUser = DEMO_NOTIFICATIONS_BY_USER) {
   const userId = user._id;
   const myGadgets = ALL_DEMO_GADGETS.filter((g) => g.seller._id === userId);
   const exchanges = DEMO_EXCHANGES.filter(
@@ -684,7 +714,7 @@ function buildStudentDashboard(user) {
   const transactions = DEMO_TRANSACTIONS.filter(
     (t) => t.buyer._id === userId || t.seller._id === userId
   );
-  const recentActivities = DEMO_NOTIFICATIONS_BY_USER[userId] || [];
+  const recentActivities = notificationsByUser[userId] || [];
 
   const totalListings = myGadgets.length;
   const activeListings = myGadgets.filter((g) => g.status === 'available').length;
@@ -744,6 +774,54 @@ function createDemoApp() {
   const app = express();
   applyStandardMiddleware(app);
 
+  const users = DEMO_USERS.map((u) => ({ ...u }));
+  const notificationsByUser = Object.fromEntries(
+    Object.entries(DEMO_NOTIFICATIONS_BY_USER).map(([k, list]) => [k, list.map((n) => ({ ...n }))])
+  );
+
+  function signSessionToken(user, extraClaims = {}) {
+    const isBuiltIn = DEMO_USERS.some((u) => u._id === user._id);
+    const publicUser = toPublicUser(user);
+    if (isBuiltIn && Object.keys(extraClaims).length === 0) {
+      return signToken(publicUser._id);
+    }
+    return signToken(publicUser._id, { ...extraClaims, demoUser: publicUser });
+  }
+
+  function protectDemo(req, res, next) {
+    const decoded = extractBearerPayload(req);
+    if (!decoded) {
+      return res.status(401).json({ message: 'Authentication required. Please log in.' });
+    }
+    const found =
+      users.find((u) => u._id === decoded.id) ||
+      (decoded.demoUser && decoded.demoUser._id === decoded.id ? decoded.demoUser : null);
+    if (!found) {
+      return res.status(401).json({ message: 'Account no longer exists.' });
+    }
+    if (found.status === 'blocked' || found.status === 'suspended') {
+      return res.status(403).json({
+        message: `Your account is currently ${found.status}. Please contact campus support.`
+      });
+    }
+    req.user = toPublicUser(found);
+    req.demoTokenPayload = decoded;
+    next();
+  }
+
+  function pushNotification(userId, payload) {
+    if (!notificationsByUser[userId]) {
+      notificationsByUser[userId] = [];
+    }
+    notificationsByUser[userId].unshift({
+      _id: `demo-notif-${crypto.randomUUID()}`,
+      user: userId,
+      isRead: false,
+      createdAt: new Date().toISOString(),
+      ...payload
+    });
+  }
+
   app.get('/api/health', (_req, res) => {
     res.json({
       status: 'ok',
@@ -754,17 +832,117 @@ function createDemoApp() {
     });
   });
 
+  app.post('/api/auth/register', demoUpload.single('profilePicture'), (req, res) => {
+    const {
+      fullName,
+      studentId,
+      email,
+      university,
+      department,
+      phone,
+      password,
+      profilePicture: profilePictureBody
+    } = req.body || {};
+
+    if (!fullName || !studentId || !email || !university || !department || !phone || !password) {
+      return res.status(400).json({ message: 'All registration fields are required.' });
+    }
+    const trimmedName = String(fullName).trim();
+    const trimmedStudentId = String(studentId).trim();
+    const normalizedEmail = String(email).trim().toLowerCase();
+
+    if (trimmedName.length < 2) {
+      return res.status(400).json({ message: 'Full name must be at least 2 characters.' });
+    }
+    if (!/^\S+@\S+\.\S+$/.test(normalizedEmail)) {
+      return res.status(400).json({ message: 'Please enter a valid university email address' });
+    }
+    if (String(password).length < 6) {
+      return res.status(400).json({ message: 'Password must be at least 6 characters.' });
+    }
+
+    const existing = users.find(
+      (u) => u.email.toLowerCase() === normalizedEmail || u.studentId === trimmedStudentId
+    );
+    if (existing) {
+      return res.status(409).json({
+        message:
+          existing.email.toLowerCase() === normalizedEmail
+            ? 'An account with this university email already exists.'
+            : 'An account with this Student ID already exists.'
+      });
+    }
+
+    const fallbackAvatar = `https://api.dicebear.com/9.x/avataaars/svg?seed=${encodeURIComponent(trimmedName)}`;
+    const bodyPicture =
+      typeof profilePictureBody === 'string' && profilePictureBody.trim().length <= 512
+        ? profilePictureBody.trim()
+        : '';
+
+    const verificationCode = generateSixDigitCode();
+    const newUser = {
+      _id: `demo-user-${crypto.randomUUID()}`,
+      fullName: trimmedName,
+      studentId: trimmedStudentId,
+      email: normalizedEmail,
+      university: String(university).trim(),
+      department: String(department).trim(),
+      phone: String(phone).trim(),
+      profilePicture: bodyPicture || fallbackAvatar,
+      bio: '',
+      role: 'student',
+      status: 'active',
+      isEmailVerified: false,
+      emailVerificationCode: verificationCode,
+      isVerifiedStudent: false,
+      verificationRequested: true,
+      demoPassword: String(password),
+      createdAt: new Date().toISOString()
+    };
+
+    users.push(newUser);
+    pushNotification(newUser._id, {
+      type: 'system',
+      title: 'Welcome to Campus Gadget Hub!',
+      message: `Please verify your university email using code ${verificationCode} to unlock full campus trust features.`,
+      link: '/verify-email'
+    });
+
+    const token = signSessionToken(newUser, {
+      demoCodeDigest: createCodeDigest(normalizedEmail, verificationCode)
+    });
+
+    return res.status(201).json({
+      message: 'Registration successful! Please verify your university email.',
+      token,
+      user: toPublicUser(newUser),
+      devVerificationCode: verificationCode,
+      demoMode: true
+    });
+  });
+
   app.post('/api/auth/login', (req, res) => {
     const normalizedEmail = String(req.body?.email || '').trim().toLowerCase();
     const password = String(req.body?.password || '');
 
-    const account = DEMO_USERS.find((u) => u.email.toLowerCase() === normalizedEmail);
+    if (!normalizedEmail || !password) {
+      return res.status(400).json({ message: 'Email and password are required.' });
+    }
+
+    const account = users.find((u) => u.email.toLowerCase() === normalizedEmail);
     if (!account || account.demoPassword !== password) {
       return res.status(401).json({ message: 'Invalid email or password.' });
     }
 
-    const token = signToken(account._id);
+    if (account.status === 'blocked' || account.status === 'suspended') {
+      return res.status(403).json({
+        message: `Your account is ${account.status}. Please contact the campus administrator.`
+      });
+    }
+
+    const token = signSessionToken(account);
     return res.json({
+      message: 'Login successful.',
       token,
       user: toPublicUser(account),
       demoMode: true
@@ -773,6 +951,224 @@ function createDemoApp() {
 
   app.get('/api/auth/me', protectDemo, (req, res) => {
     res.json({ user: req.user, demoMode: true });
+  });
+
+  app.post('/api/auth/resend-verification', protectDemo, (req, res) => {
+    const warmUser = users.find((u) => u._id === req.user._id);
+    const currentUser = warmUser || req.user;
+
+    if (currentUser.isEmailVerified) {
+      return res.json({
+        message: 'Your email is already verified.',
+        user: toPublicUser(currentUser),
+        demoMode: true
+      });
+    }
+
+    const code = generateSixDigitCode();
+    if (warmUser) {
+      warmUser.emailVerificationCode = code;
+    }
+
+    const token = signSessionToken(currentUser, {
+      demoCodeDigest: createCodeDigest(currentUser.email, code)
+    });
+
+    return res.json({
+      message: 'A new verification code has been generated.',
+      devVerificationCode: code,
+      token,
+      demoMode: true
+    });
+  });
+
+  app.post('/api/auth/verify-email', (req, res) => {
+    const { email, code } = req.body || {};
+    if (!email || !code) {
+      return res.status(400).json({ message: 'Email and verification code are required.' });
+    }
+
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const trimmedCode = String(code).trim();
+    const warmUser = users.find((u) => u.email.toLowerCase() === normalizedEmail);
+    const payload = extractBearerPayload(req);
+    const tokenUser =
+      payload?.demoUser && payload.demoUser.email?.toLowerCase() === normalizedEmail
+        ? payload.demoUser
+        : null;
+
+    const target = warmUser || tokenUser;
+    if (!target) {
+      return res.status(404).json({ message: 'Account not found.' });
+    }
+
+    if (target.isEmailVerified) {
+      return res.json({
+        message: 'Email is already verified.',
+        user: toPublicUser(target),
+        demoMode: true
+      });
+    }
+
+    const warmMatches = warmUser && warmUser.emailVerificationCode === trimmedCode;
+    const digestMatches =
+      payload?.demoCodeDigest &&
+      payload.demoCodeDigest === createCodeDigest(normalizedEmail, trimmedCode);
+
+    if (!warmMatches && !digestMatches) {
+      return res.status(400).json({ message: 'Invalid verification code.' });
+    }
+
+    const updatedUser = {
+      ...target,
+      isEmailVerified: true
+    };
+    delete updatedUser.emailVerificationCode;
+
+    if (warmUser) {
+      warmUser.isEmailVerified = true;
+      warmUser.emailVerificationCode = undefined;
+    }
+
+    pushNotification(updatedUser._id, {
+      type: 'verification',
+      title: 'University Email Verified',
+      message: 'Your university email address has been successfully verified.',
+      link: '/profile'
+    });
+
+    return res.json({
+      message: 'University email verified successfully!',
+      user: toPublicUser(updatedUser),
+      token: signSessionToken(updatedUser),
+      demoMode: true
+    });
+  });
+
+  app.post('/api/auth/forgot-password', (req, res) => {
+    const email = req.body?.email;
+    if (!email) {
+      return res.status(400).json({ message: 'University email is required.' });
+    }
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const user = users.find((u) => u.email.toLowerCase() === normalizedEmail);
+    if (!user) {
+      return res.status(404).json({ message: 'No student account found with this email.' });
+    }
+
+    const resetCode = generateSixDigitCode();
+    user.resetPasswordToken = resetCode;
+    user.resetPasswordExpires = Date.now() + 30 * 60 * 1000;
+
+    return res.json({
+      message: 'Password reset code generated (valid for 30 minutes).',
+      devResetCode: resetCode,
+      demoMode: true
+    });
+  });
+
+  app.post('/api/auth/reset-password', (req, res) => {
+    const { email, code, newPassword } = req.body || {};
+    if (!email || !code || !newPassword) {
+      return res.status(400).json({ message: 'Email, reset code, and new password are required.' });
+    }
+    if (String(newPassword).length < 6) {
+      return res.status(400).json({ message: 'New password must be at least 6 characters.' });
+    }
+
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const user = users.find((u) => u.email.toLowerCase() === normalizedEmail);
+    if (!user) {
+      return res.status(404).json({ message: 'Account not found.' });
+    }
+
+    if (
+      !user.resetPasswordToken ||
+      user.resetPasswordToken !== String(code).trim() ||
+      !user.resetPasswordExpires ||
+      user.resetPasswordExpires < Date.now()
+    ) {
+      return res.status(400).json({ message: 'Invalid or expired reset code.' });
+    }
+
+    user.demoPassword = String(newPassword);
+    user.resetPasswordToken = undefined;
+    user.resetPasswordExpires = undefined;
+
+    return res.json({
+      message: 'Password has been reset successfully. You can now log in.',
+      demoMode: true
+    });
+  });
+
+  app.put('/api/auth/profile', protectDemo, demoUpload.single('profilePicture'), (req, res) => {
+    const { fullName, university, department, phone, bio, profilePicture: pictureUrl } = req.body || {};
+    const warmUser = users.find((u) => u._id === req.user._id);
+    const updated = { ...(warmUser || req.user) };
+
+    if (fullName) updated.fullName = String(fullName).trim();
+    if (university) updated.university = String(university).trim();
+    if (department) updated.department = String(department).trim();
+    if (phone) updated.phone = String(phone).trim();
+    if (bio !== undefined) updated.bio = String(bio).trim();
+    if (typeof pictureUrl === 'string' && pictureUrl.trim()) {
+      updated.profilePicture = pictureUrl.trim();
+    }
+
+    if (warmUser) {
+      Object.assign(warmUser, updated);
+    }
+
+    return res.json({
+      message: 'Profile updated successfully.',
+      user: toPublicUser(updated),
+      token: signSessionToken(updated),
+      demoMode: true
+    });
+  });
+
+  app.put('/api/auth/change-password', protectDemo, (req, res) => {
+    const { currentPassword, newPassword } = req.body || {};
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ message: 'Current and new passwords are required.' });
+    }
+    if (String(newPassword).length < 6) {
+      return res.status(400).json({ message: 'New password must be at least 6 characters.' });
+    }
+    const warmUser = users.find((u) => u._id === req.user._id);
+    if (!warmUser) {
+      return res.status(404).json({ message: 'Account not found.' });
+    }
+    if (warmUser.demoPassword !== String(currentPassword)) {
+      return res.status(400).json({ message: 'Current password is incorrect.' });
+    }
+    warmUser.demoPassword = String(newPassword);
+    return res.json({ message: 'Password updated successfully.', demoMode: true });
+  });
+
+  app.post('/api/auth/request-verification', protectDemo, (req, res) => {
+    const warmUser = users.find((u) => u._id === req.user._id);
+    const updated = { ...(warmUser || req.user) };
+
+    if (updated.isVerifiedStudent) {
+      return res.json({
+        message: 'Your student account is already verified.',
+        user: toPublicUser(updated),
+        demoMode: true
+      });
+    }
+
+    updated.verificationRequested = true;
+    if (warmUser) {
+      warmUser.verificationRequested = true;
+    }
+
+    return res.json({
+      message: 'Verification request submitted for campus admin review.',
+      user: toPublicUser(updated),
+      token: signSessionToken(updated),
+      demoMode: true
+    });
   });
 
   app.get('/api/categories', (_req, res) => {
@@ -807,7 +1203,7 @@ function createDemoApp() {
   });
 
   app.get('/api/notifications', protectDemo, (req, res) => {
-    const notifications = DEMO_NOTIFICATIONS_BY_USER[req.user._id] || [];
+    const notifications = notificationsByUser[req.user._id] || [];
     const unreadCount = notifications.filter((n) => !n.isRead).length;
     res.json({ notifications, unreadCount, demoMode: true });
   });
@@ -860,11 +1256,11 @@ function createDemoApp() {
   });
 
   app.get('/api/dashboard/student', protectDemo, (req, res) => {
-    res.json(buildStudentDashboard(req.user));
+    res.json(buildStudentDashboard(req.user, notificationsByUser));
   });
 
   app.get('/api/admin/overview', protectDemo, requireDemoAdmin, (_req, res) => {
-    const students = DEMO_USERS.filter((u) => u.role === 'student');
+    const students = users.filter((u) => u.role === 'student');
     const pendingListingApprovals = ALL_DEMO_GADGETS.filter((g) => g.approvalStatus === 'pending').length;
     const pendingVerifications = students.filter(
       (s) => !s.isVerifiedStudent && s.verificationRequested
@@ -913,7 +1309,7 @@ function createDemoApp() {
   app.get('/api/admin/students', protectDemo, requireDemoAdmin, (req, res) => {
     const search = String(req.query.search || '').trim().toLowerCase();
     const status = req.query.status;
-    let students = DEMO_USERS.filter((u) => u.role === 'student').map(toPublicUser);
+    let students = users.filter((u) => u.role === 'student').map(toPublicUser);
     if (status && status !== 'all') {
       students = students.filter((s) => s.status === status);
     }

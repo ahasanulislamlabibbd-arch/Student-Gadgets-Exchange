@@ -249,12 +249,83 @@ describe('Campus Gadget Hub API Integration Tests', () => {
     assert.ok(adminOverview.body.stats);
 
     await request(demoApp)
+      .post('/api/gadgets')
+      .set('Authorization', `Bearer ${studentLogin.body.token}`)
+      .send({ title: 'Test' })
+      .expect(503);
+  });
+
+  it('Registers and verifies a new student in Preview Demo Mode across stateless instances', async () => {
+    const demoApp1 = createDemoApp();
+    const demoApp2 = createDemoApp();
+
+    // Missing required fields -> 400
+    await request(demoApp1)
+      .post('/api/auth/register')
+      .send({ fullName: 'Incomplete Student', email: 'inc@stanford.edu' })
+      .expect(400);
+
+    // Duplicate built-in email -> 409
+    await request(demoApp1)
       .post('/api/auth/register')
       .send({
-        fullName: 'Test Student',
-        email: 'new@stanford.edu',
+        fullName: 'Duplicate User',
+        studentId: 'NEW-9999',
+        email: 'alex.rivera@stanford.edu',
+        university: 'Stanford University',
+        department: 'CS',
+        phone: '555-0199',
         password: 'Password123!'
       })
-      .expect(503);
+      .expect(409);
+
+    // Register via multipart/form-data just like RegisterPage.jsx
+    const regRes = await request(demoApp1)
+      .post('/api/auth/register')
+      .field('fullName', 'Nadia Rahman')
+      .field('studentId', 'STU-2026-9901')
+      .field('email', 'nadia.rahman@cornell.edu')
+      .field('university', 'Cornell University')
+      .field('department', 'Electrical Engineering')
+      .field('phone', '+1 555 889 1122')
+      .field('password', 'CampusPass123!')
+      .expect(201);
+
+    assert.ok(regRes.body.token);
+    assert.ok(regRes.body.devVerificationCode);
+    assert.equal(regRes.body.user.email, 'nadia.rahman@cornell.edu');
+    assert.equal(regRes.body.user.isEmailVerified, false);
+    assert.equal(regRes.body.demoMode, true);
+
+    // Warm login works with newly registered password
+    const newLogin = await request(demoApp1)
+      .post('/api/auth/login')
+      .send({ email: 'nadia.rahman@cornell.edu', password: 'CampusPass123!' })
+      .expect(200);
+    assert.ok(newLogin.body.token);
+
+    // Cold/separate serverless instance recognizes JWT user + verifies email code
+    const meCold = await request(demoApp2)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${regRes.body.token}`)
+      .expect(200);
+    assert.equal(meCold.body.user.email, 'nadia.rahman@cornell.edu');
+
+    const verifyCold = await request(demoApp2)
+      .post('/api/auth/verify-email')
+      .set('Authorization', `Bearer ${regRes.body.token}`)
+      .send({
+        email: 'nadia.rahman@cornell.edu',
+        code: regRes.body.devVerificationCode
+      })
+      .expect(200);
+    assert.equal(verifyCold.body.user.isEmailVerified, true);
+    assert.ok(verifyCold.body.token);
+
+    const meVerified = await request(demoApp2)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${verifyCold.body.token}`)
+      .expect(200);
+    assert.equal(meVerified.body.user.isEmailVerified, true);
   });
 });

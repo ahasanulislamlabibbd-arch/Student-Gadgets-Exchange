@@ -21,6 +21,9 @@ export default function VerifyEmailPage() {
     setLoading(true);
     try {
       const res = await api.post('/auth/verify-email', { email, code });
+      if (res.data.token) {
+        localStorage.setItem('cgh_token', res.data.token);
+      }
       if (user) {
         setUser(res.data.user);
       }
@@ -36,6 +39,9 @@ export default function VerifyEmailPage() {
   const handleResend = async () => {
     try {
       const res = await api.post('/auth/resend-verification');
+      if (res.data.token) {
+        localStorage.setItem('cgh_token', res.data.token);
+      }
       setDevCode(res.data.devVerificationCode || '');
       showToast(res.data.message, 'info');
     } catch (err) {

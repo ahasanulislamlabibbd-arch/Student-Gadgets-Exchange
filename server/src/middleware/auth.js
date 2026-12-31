@@ -5,8 +5,8 @@ function getJwtSecret() {
   return process.env.JWT_SECRET || 'campus-gadget-hub-dev-secret-key-change-in-prod';
 }
 
-function signToken(userId) {
-  return jwt.sign({ id: userId }, getJwtSecret(), {
+function signToken(userId, extraClaims = {}) {
+  return jwt.sign({ ...extraClaims, id: userId }, getJwtSecret(), {
     expiresIn: process.env.JWT_EXPIRES_IN || '7d'
   });
 }
