@@ -5,6 +5,7 @@ const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const { createApp } = require('../src/app');
 const { seedIfEmpty } = require('../src/seed/seedData');
+const { handleDemoCatalogRequest } = require('../src/seed/demoCatalog');
 const User = require('../src/models/User');
 
 let mongod;
@@ -188,5 +189,53 @@ describe('Campus Gadget Hub API Integration Tests', () => {
     });
     assert.equal(loginRes.status, 200);
     assert.equal(loginRes.body.user.role, 'admin');
+  });
+
+  it('Serves read-only demo catalog for GET browse endpoints when MONGO_URI is unset', () => {
+    const makeRes = () => {
+      const state = { statusCode: 200, headers: {}, body: null };
+      return {
+        state,
+        setHeader(k, v) {
+          state.headers[k] = v;
+        },
+        status(code) {
+          state.statusCode = code;
+          return this;
+        },
+        json(payload) {
+          state.body = payload;
+          return this;
+        }
+      };
+    };
+
+    const catRes = makeRes();
+    assert.equal(handleDemoCatalogRequest({ method: 'GET', url: '/api/categories', headers: {} }, catRes), true);
+    assert.equal(catRes.state.statusCode, 200);
+    assert.equal(catRes.state.body.demoMode, true);
+    assert.equal(catRes.state.body.categories.length, 9);
+
+    const listRes = makeRes();
+    assert.equal(
+      handleDemoCatalogRequest({ method: 'GET', url: '/api/gadgets?featured=true&limit=4', headers: {} }, listRes),
+      true
+    );
+    assert.equal(listRes.state.statusCode, 200);
+    assert.equal(listRes.state.body.gadgets.length, 4);
+    assert.equal(listRes.state.body.gadgets[0].images[0], '/assets/gadgets/macbook-1.jpg');
+
+    const detailRes = makeRes();
+    assert.equal(
+      handleDemoCatalogRequest({ method: 'GET', url: '/api/gadgets/demo-gadget-macbook', headers: {} }, detailRes),
+      true
+    );
+    assert.equal(detailRes.state.statusCode, 200);
+    assert.equal(detailRes.state.body.gadget.title.includes('MacBook'), true);
+
+    assert.equal(
+      handleDemoCatalogRequest({ method: 'POST', url: '/api/auth/login', headers: {} }, makeRes()),
+      false
+    );
   });
 });

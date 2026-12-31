@@ -45,10 +45,13 @@ export default function HomePage() {
   const [categories, setCategories] = useState([]);
   const [featured, setFeatured] = useState([]);
   const [recent, setRecent] = useState([]);
+  const [demoMode, setDemoMode] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     async function loadHome() {
+      setErrorMsg('');
       try {
         const [catRes, featRes, recRes] = await Promise.all([
           api.get('/categories'),
@@ -58,8 +61,11 @@ export default function HomePage() {
         setCategories(catRes.data.categories || []);
         setFeatured(featRes.data.gadgets || []);
         setRecent(recRes.data.gadgets || []);
-      } catch {
-        // Handled cleanly
+        setDemoMode(Boolean(catRes.data.demoMode || featRes.data.demoMode || recRes.data.demoMode));
+      } catch (err) {
+        setErrorMsg(
+          err.response?.data?.message || 'Unable to load campus gadgets right now. Please try again.'
+        );
       } finally {
         setLoading(false);
       }
@@ -178,6 +184,16 @@ export default function HomePage() {
 
       {/* Browse by Category */}
       <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
+        {demoMode && (
+          <div className="mb-8 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs sm:text-sm text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
+            <strong>Preview Catalog Mode:</strong> Showing built-in sample campus gadgets. Add <code className="font-mono font-bold">MONGO_URI</code> in Vercel Environment Variables to enable student accounts, Admin tools, and live listings.
+          </div>
+        )}
+        {errorMsg && (
+          <div className="mb-8 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-300">
+            {errorMsg}
+          </div>
+        )}
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <span className="text-xs font-bold uppercase tracking-wider text-electric-600 dark:text-electric-400">

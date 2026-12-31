@@ -1,6 +1,7 @@
 const { connectDB } = require('../server/src/config/db');
 const { createApp } = require('../server/src/app');
 const { seedIfEmpty } = require('../server/src/seed/seedData');
+const { handleDemoCatalogRequest } = require('../server/src/seed/demoCatalog');
 
 const app = createApp();
 
@@ -12,6 +13,10 @@ module.exports = async function handler(req, res) {
       databaseConfigured: Boolean(process.env.MONGO_URI),
       timestamp: new Date().toISOString()
     });
+  }
+
+  if (!process.env.MONGO_URI && handleDemoCatalogRequest(req, res)) {
+    return;
   }
 
   try {

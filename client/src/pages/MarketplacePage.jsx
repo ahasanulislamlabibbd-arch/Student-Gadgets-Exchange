@@ -13,6 +13,8 @@ export default function MarketplacePage() {
   const [categories, setCategories] = useState([]);
   const [universities, setUniversities] = useState([]);
   const [pagination, setPagination] = useState({ total: 0, page: 1, pages: 1 });
+  const [demoMode, setDemoMode] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState('grid');
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
@@ -80,8 +82,13 @@ export default function MarketplacePage() {
         if (!active) return;
         setGadgets(res.data.gadgets || []);
         setPagination(res.data.pagination || { total: 0, page: 1, pages: 1 });
-      } catch {
-        if (active) setGadgets([]);
+        setDemoMode(Boolean(res.data.demoMode));
+        setErrorMsg('');
+      } catch (err) {
+        if (active) {
+          setGadgets([]);
+          setErrorMsg(err.response?.data?.message || 'Unable to load marketplace gadgets.');
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -325,6 +332,16 @@ export default function MarketplacePage() {
 
         {/* Results */}
         <div className="lg:col-span-9">
+          {demoMode && (
+            <div className="mb-5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs sm:text-sm text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
+              <strong>Preview Catalog Mode:</strong> Browsing built-in sample gadgets. Configure <code className="font-mono font-bold">MONGO_URI</code> in Vercel Environment Variables to enable live database persistence and authentication.
+            </div>
+          )}
+          {errorMsg && (
+            <div className="mb-5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-300">
+              {errorMsg}
+            </div>
+          )}
           {loading ? (
             <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
               {[1, 2, 3, 4, 5, 6].map((n) => (
