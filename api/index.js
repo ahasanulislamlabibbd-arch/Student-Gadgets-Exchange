@@ -1,22 +1,23 @@
 const { connectDB } = require('../server/src/config/db');
 const { createApp } = require('../server/src/app');
 const { seedIfEmpty } = require('../server/src/seed/seedData');
-const { handleDemoCatalogRequest } = require('../server/src/seed/demoCatalog');
+const { createDemoApp } = require('../server/src/seed/demoCatalog');
 
 const app = createApp();
+const demoApp = createDemoApp();
 
 module.exports = async function handler(req, res) {
+  if (!process.env.MONGO_URI) {
+    return demoApp(req, res);
+  }
+
   if (req.url && req.url.startsWith('/api/health')) {
     return res.status(200).json({
       status: 'ok',
       service: 'Campus Gadget Hub API',
-      databaseConfigured: Boolean(process.env.MONGO_URI),
+      databaseConfigured: true,
       timestamp: new Date().toISOString()
     });
-  }
-
-  if (!process.env.MONGO_URI && handleDemoCatalogRequest(req, res)) {
-    return;
   }
 
   try {

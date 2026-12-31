@@ -17,8 +17,7 @@ const reportRoutes = require('./routes/reportRoutes');
 const dashboardRoutes = require('./routes/dashboardRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 
-function createApp() {
-  const app = express();
+function applyStandardMiddleware(app) {
   app.set('trust proxy', 1);
 
   app.use(
@@ -67,6 +66,19 @@ function createApp() {
 
   app.use('/uploads', express.static(uploadDir));
   app.use('/assets', express.static(path.join(__dirname, '..', 'public-assets')));
+}
+
+function attachErrorHandler(app) {
+  // Error handler (including multer file errors)
+  app.use((err, _req, res, _next) => {
+    const status = err.status || 400;
+    res.status(status).json({ message: err.message || 'An unexpected server error occurred.' });
+  });
+}
+
+function createApp() {
+  const app = express();
+  applyStandardMiddleware(app);
 
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', service: 'Campus Gadget Hub API', timestamp: new Date().toISOString() });
@@ -84,13 +96,8 @@ function createApp() {
   app.use('/api/dashboard', dashboardRoutes);
   app.use('/api/admin', adminRoutes);
 
-  // Error handler (including multer file errors)
-  app.use((err, _req, res, _next) => {
-    const status = err.status || 400;
-    res.status(status).json({ message: err.message || 'An unexpected server error occurred.' });
-  });
-
+  attachErrorHandler(app);
   return app;
 }
 
-module.exports = { createApp };
+module.exports = { createApp, applyStandardMiddleware, attachErrorHandler };

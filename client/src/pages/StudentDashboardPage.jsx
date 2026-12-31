@@ -92,6 +92,12 @@ export default function StudentDashboardPage() {
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-8">
       {/* Header */}
+      {data?.demoMode && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs sm:text-sm text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
+          <strong>Preview Demo Mode:</strong> Viewing sample student dashboard data. Add <code className="font-mono font-bold">MONGO_URI</code> in Vercel Environment Variables to enable live listings and account registration.
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-extrabold text-navy-900 dark:text-white">

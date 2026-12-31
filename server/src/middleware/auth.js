@@ -61,4 +61,4 @@ function requireAdmin(req, res, next) {
   next();
 }
 
-module.exports = { signToken, protect, optionalAuth, requireAdmin };
+module.exports = { getJwtSecret, signToken, protect, optionalAuth, requireAdmin };

@@ -5,7 +5,7 @@ const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const { createApp } = require('../src/app');
 const { seedIfEmpty } = require('../src/seed/seedData');
-const { handleDemoCatalogRequest } = require('../src/seed/demoCatalog');
+const { createDemoApp } = require('../src/seed/demoCatalog');
 const User = require('../src/models/User');
 
 let mongod;
@@ -191,51 +191,70 @@ describe('Campus Gadget Hub API Integration Tests', () => {
     assert.equal(loginRes.body.user.role, 'admin');
   });
 
-  it('Serves read-only demo catalog for GET browse endpoints when MONGO_URI is unset', () => {
-    const makeRes = () => {
-      const state = { statusCode: 200, headers: {}, body: null };
-      return {
-        state,
-        setHeader(k, v) {
-          state.headers[k] = v;
-        },
-        status(code) {
-          state.statusCode = code;
-          return this;
-        },
-        json(payload) {
-          state.body = payload;
-          return this;
-        }
-      };
-    };
+  it('Serves Preview Demo Mode catalog, sign-in, and dashboards when MONGO_URI is unset', async () => {
+    const demoApp = createDemoApp();
 
-    const catRes = makeRes();
-    assert.equal(handleDemoCatalogRequest({ method: 'GET', url: '/api/categories', headers: {} }, catRes), true);
-    assert.equal(catRes.state.statusCode, 200);
-    assert.equal(catRes.state.body.demoMode, true);
-    assert.equal(catRes.state.body.categories.length, 9);
+    const catRes = await request(demoApp).get('/api/categories').expect(200);
+    assert.equal(catRes.body.demoMode, true);
+    assert.equal(catRes.body.categories.length, 9);
 
-    const listRes = makeRes();
-    assert.equal(
-      handleDemoCatalogRequest({ method: 'GET', url: '/api/gadgets?featured=true&limit=4', headers: {} }, listRes),
-      true
-    );
-    assert.equal(listRes.state.statusCode, 200);
-    assert.equal(listRes.state.body.gadgets.length, 4);
-    assert.equal(listRes.state.body.gadgets[0].images[0], '/assets/gadgets/macbook-1.jpg');
+    const listRes = await request(demoApp).get('/api/gadgets?featured=true&limit=4').expect(200);
+    assert.equal(listRes.body.gadgets.length, 4);
+    assert.equal(listRes.body.gadgets[0].images[0], '/assets/gadgets/macbook-1.jpg');
 
-    const detailRes = makeRes();
-    assert.equal(
-      handleDemoCatalogRequest({ method: 'GET', url: '/api/gadgets/demo-gadget-macbook', headers: {} }, detailRes),
-      true
-    );
-    assert.equal(detailRes.state.statusCode, 200);
-    assert.equal(detailRes.state.body.gadget.title.includes('MacBook'), true);
+    const detailRes = await request(demoApp).get('/api/gadgets/demo-gadget-macbook').expect(200);
+    assert.equal(detailRes.body.gadget.title.includes('MacBook'), true);
 
-    assert.equal(
-      handleDemoCatalogRequest({ method: 'POST', url: '/api/auth/login', headers: {} }, makeRes()),
-      false
-    );
+    await request(demoApp)
+      .post('/api/auth/login')
+      .send({ email: 'alex.rivera@stanford.edu', password: 'WrongPassword!' })
+      .expect(401);
+
+    const studentLogin = await request(demoApp)
+      .post('/api/auth/login')
+      .send({ email: 'alex.rivera@stanford.edu', password: 'Student123!' })
+      .expect(200);
+    assert.ok(studentLogin.body.token);
+    assert.equal(studentLogin.body.demoMode, true);
+
+    const studentDash = await request(demoApp)
+      .get('/api/dashboard/student')
+      .set('Authorization', `Bearer ${studentLogin.body.token}`)
+      .expect(200);
+    assert.equal(studentDash.body.demoMode, true);
+    assert.ok(studentDash.body.stats);
+
+    await request(demoApp)
+      .get('/api/admin/overview')
+      .set('Authorization', `Bearer ${studentLogin.body.token}`)
+      .expect(403);
+
+    const adminLogin = await request(demoApp)
+      .post('/api/auth/login')
+      .send({ email: 'admin@campusgadgethub.edu', password: 'Admin123!' })
+      .expect(200);
+    assert.equal(adminLogin.body.user.role, 'admin');
+
+    const meRes = await request(demoApp)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${adminLogin.body.token}`)
+      .expect(200);
+    assert.equal(meRes.body.user.email, 'admin@campusgadgethub.edu');
+
+    const adminOverview = await request(demoApp)
+      .get('/api/admin/overview')
+      .set('Authorization', `Bearer ${adminLogin.body.token}`)
+      .expect(200);
+    assert.equal(adminOverview.body.demoMode, true);
+    assert.ok(adminOverview.body.stats);
+
+    await request(demoApp)
+      .post('/api/auth/register')
+      .send({
+        fullName: 'Test Student',
+        email: 'new@stanford.edu',
+        password: 'Password123!'
+      })
+      .expect(503);
   });
 });

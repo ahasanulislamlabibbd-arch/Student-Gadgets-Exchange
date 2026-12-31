@@ -159,6 +159,12 @@ export default function AdminDashboardPage() {
         </div>
       </div>
 
+      {overview?.demoMode && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs sm:text-sm text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
+          <strong>Preview Demo Mode:</strong> Viewing seeded Admin analytics and moderation queues. Add <code className="font-mono font-bold">MONGO_URI</code> in Vercel Environment Variables to persist changes.
+        </div>
+      )}
+
       {/* KPI Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         {[
