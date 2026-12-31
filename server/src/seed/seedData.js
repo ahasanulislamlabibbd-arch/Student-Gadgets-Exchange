@@ -23,11 +23,114 @@ const CATEGORIES = [
   { name: 'Other Gadgets', slug: 'other-gadgets', icon: 'Cpu', description: 'Graphing calculators, e-readers & lab electronics', sortOrder: 9 }
 ];
 
+const ADMIN_SEED_USER = {
+  fullName: 'Campus Admin',
+  studentId: 'ADM-0001',
+  email: 'admin@campusgadgethub.edu',
+  university: 'Campus Gadget Hub HQ',
+  department: 'Platform Trust & Safety',
+  phone: '+1 (800) 555-0100',
+  password: 'Admin123!',
+  profilePicture: 'https://api.dicebear.com/9.x/avataaars/svg?seed=CampusAdmin',
+  bio: 'Platform Administrator overseeing student verification and marketplace safety.',
+  role: 'admin',
+  isEmailVerified: true,
+  isVerifiedStudent: true,
+  status: 'active'
+};
+
+let seedInFlightPromise = null;
+
+async function ensureDefaultAdmin() {
+  const existingAdmin = await User.findOne({ email: ADMIN_SEED_USER.email });
+  if (!existingAdmin) {
+    try {
+      return await User.create(ADMIN_SEED_USER);
+    } catch (err) {
+      if (err && err.code === 11000) {
+        return User.findOne({ email: ADMIN_SEED_USER.email });
+      }
+      throw err;
+    }
+  }
+
+  let changed = false;
+  if (existingAdmin.role !== 'admin') {
+    existingAdmin.role = 'admin';
+    changed = true;
+  }
+  if (existingAdmin.status !== 'active') {
+    existingAdmin.status = 'active';
+    changed = true;
+  }
+  if (!existingAdmin.isEmailVerified) {
+    existingAdmin.isEmailVerified = true;
+    changed = true;
+  }
+  if (!existingAdmin.isVerifiedStudent) {
+    existingAdmin.isVerifiedStudent = true;
+    changed = true;
+  }
+  if (changed) {
+    await existingAdmin.save();
+  }
+  return existingAdmin;
+}
+
+async function upgradeSeedGadgetImages() {
+  const upgrades = [
+    ['/assets/gadgets/macbook-1.svg', '/assets/gadgets/macbook-1.jpg'],
+    ['/assets/gadgets/macbook-2.svg', '/assets/gadgets/macbook-2.jpg'],
+    ['/assets/gadgets/iphone-1.svg', '/assets/gadgets/iphone-1.jpg'],
+    ['/assets/gadgets/iphone-2.svg', '/assets/gadgets/iphone-2.jpg'],
+    ['/assets/gadgets/ipad-1.svg', '/assets/gadgets/ipad-1.jpg'],
+    ['/assets/gadgets/sony-1.svg', '/assets/gadgets/sony-1.jpg'],
+    ['/assets/gadgets/camera-1.svg', '/assets/gadgets/camera-1.jpg'],
+    ['/assets/gadgets/watch-1.svg', '/assets/gadgets/watch-1.jpg'],
+    ['/assets/gadgets/gaming-1.svg', '/assets/gadgets/gaming-1.jpg'],
+    ['/assets/gadgets/keyboard-1.svg', '/assets/gadgets/keyboard-1.jpg'],
+    ['/assets/gadgets/ti84-1.svg', '/assets/gadgets/ti84-1.jpg'],
+    ['/assets/gadgets/pixel-1.svg', '/assets/gadgets/pixel-1.jpg'],
+    ['/assets/gadgets/dell-1.svg', '/assets/gadgets/dell-1.jpg']
+  ];
+
+  const gadgetsWithLegacySvg = await Gadget.find({
+    images: { $regex: /^\/assets\/gadgets\/.*\.svg$/ }
+  });
+  for (const gadget of gadgetsWithLegacySvg) {
+    let changed = false;
+    gadget.images = gadget.images.map((img) => {
+      const match = upgrades.find(([oldPath]) => img === oldPath);
+      if (match) {
+        changed = true;
+        return match[1];
+      }
+      return img;
+    });
+    if (changed) {
+      await gadget.save();
+    }
+  }
+}
+
 async function seedIfEmpty() {
+  if (seedInFlightPromise) {
+    return seedInFlightPromise;
+  }
+
+  seedInFlightPromise = runSeedIfEmpty().finally(() => {
+    seedInFlightPromise = null;
+  });
+  return seedInFlightPromise;
+}
+
+async function runSeedIfEmpty() {
   ensureGadgetAssets();
 
   const existingCategories = await Category.countDocuments();
   if (existingCategories > 0) {
+    await ensureDefaultAdmin();
+    await upgradeSeedGadgetImages();
     return;
   }
 
@@ -78,22 +181,10 @@ async function seedIfEmpty() {
       isEmailVerified: true,
       isVerifiedStudent: false,
       verificationRequested: true
-    },
-    {
-      fullName: 'Campus Admin',
-      studentId: 'ADM-0001',
-      email: 'admin@campusgadgethub.edu',
-      university: 'Campus Gadget Hub HQ',
-      department: 'Platform Trust & Safety',
-      phone: '+1 (800) 555-0100',
-      password: 'Admin123!',
-      profilePicture: 'https://api.dicebear.com/9.x/avataaars/svg?seed=CampusAdmin',
-      bio: 'Platform Administrator overseeing student verification and marketplace safety.',
-      role: 'admin',
-      isEmailVerified: true,
-      isVerifiedStudent: true
     }
   ]);
+
+  const adminUser = await ensureDefaultAdmin();
 
   const [alex, maya, liam] = users;
 
@@ -110,7 +201,7 @@ async function seedIfEmpty() {
       listingType: 'sell',
       description:
         'Barely used MacBook Air M2 in Space Gray. Battery health is at 97% with only 48 cycles. Includes original MagSafe charger, box, and a protective sleeve. Ideal for CS or engineering coursework.',
-      images: ['/assets/gadgets/macbook-1.svg', '/assets/gadgets/macbook-2.svg'],
+      images: ['/assets/gadgets/macbook-1.jpg', '/assets/gadgets/macbook-2.jpg'],
       university: 'Stanford University',
       exchangeAvailable: true,
       exchangePreference: 'Open to swapping for an iPad Pro M2 + cash difference or high-end mirrorless camera.',
@@ -131,7 +222,7 @@ async function seedIfEmpty() {
       listingType: 'sell',
       description:
         'Factory unlocked iPhone 15 Pro with screen protector installed since day one. Zero scratches on frame or display. Comes with USB-C braided cable and two MagSafe cases.',
-      images: ['/assets/gadgets/iphone-1.svg', '/assets/gadgets/iphone-2.svg'],
+      images: ['/assets/gadgets/iphone-1.jpg', '/assets/gadgets/iphone-2.jpg'],
       university: 'MIT',
       exchangeAvailable: true,
       exchangePreference: 'Looking for MacBook Pro 14" or Sony A7 III camera.',
@@ -152,7 +243,7 @@ async function seedIfEmpty() {
       listingType: 'exchange',
       description:
         'Great digital notebook setup for lectures and PDFs. Includes Apple Pencil 2nd Gen and magnetic folio cover. Paperlike screen protector applied.',
-      images: ['/assets/gadgets/ipad-1.svg'],
+      images: ['/assets/gadgets/ipad-1.jpg'],
       university: 'Stanford University',
       exchangeAvailable: true,
       exchangePreference: 'Prefer direct exchange for a Sony WH-1000XM5 + Keychron keyboard or camera gear.',
@@ -173,7 +264,7 @@ async function seedIfEmpty() {
       listingType: 'sell',
       description:
         'Essential library study headphones with industry-leading ANC. Used for one semester, earpads are clean and spotless. Carrying case and audio cable included.',
-      images: ['/assets/gadgets/sony-1.svg'],
+      images: ['/assets/gadgets/sony-1.jpg'],
       university: 'UC Berkeley',
       exchangeAvailable: true,
       exchangePreference: 'Willing to swap for Apple Watch Series 9 or mechanical keyboard.',
@@ -194,7 +285,7 @@ async function seedIfEmpty() {
       listingType: 'sell',
       description:
         '4K vlogging and campus club photography kit. Shutter count under 2,200. Includes 64GB UHS-II SD card, extra battery, and padded camera sling.',
-      images: ['/assets/gadgets/camera-1.svg'],
+      images: ['/assets/gadgets/camera-1.jpg'],
       university: 'MIT',
       exchangeAvailable: true,
       exchangePreference: 'Open to exchanging for an iPad Air M1/M2 or MacBook Air.',
@@ -215,7 +306,7 @@ async function seedIfEmpty() {
       listingType: 'sell',
       description:
         'Smooth watchOS performance, great for campus fitness tracking and notifications. Comes with Midnight Sport Band and braided fast charger.',
-      images: ['/assets/gadgets/watch-1.svg'],
+      images: ['/assets/gadgets/watch-1.jpg'],
       university: 'Stanford University',
       exchangeAvailable: true,
       exchangePreference: 'Will trade for Sony XM5 headphones or DualSense Edge.',
@@ -236,7 +327,7 @@ async function seedIfEmpty() {
       listingType: 'sell',
       description:
         'Customizable pro controller with swappable stick modules, back paddles, and hard-shell carrying case. Used gently in dorm room.',
-      images: ['/assets/gadgets/gaming-1.svg'],
+      images: ['/assets/gadgets/gaming-1.jpg'],
       university: 'UC Berkeley',
       exchangeAvailable: true,
       exchangePreference: 'Open to swapping for a Keychron keyboard or USB-C dock.',
@@ -257,7 +348,7 @@ async function seedIfEmpty() {
       listingType: 'sell',
       description:
         'Brand new in box Keychron K2 Pro with tactile brown switches, PBT keycaps, and Mac/Windows support. Hot-swappable PCB.',
-      images: ['/assets/gadgets/keyboard-1.svg'],
+      images: ['/assets/gadgets/keyboard-1.jpg'],
       university: 'Stanford University',
       exchangeAvailable: true,
       exchangePreference: 'Open to swapping for Logitech MX Master 3S or gaming gear.',
@@ -278,7 +369,7 @@ async function seedIfEmpty() {
       listingType: 'donate',
       description:
         'Graduating soon and passing this along free to a freshman taking calculus or physics! Works flawlessly and holds charge for weeks.',
-      images: ['/assets/gadgets/ti84-1.svg'],
+      images: ['/assets/gadgets/ti84-1.jpg'],
       university: 'UC Berkeley',
       exchangeAvailable: false,
       exchangePreference: '',
@@ -299,7 +390,7 @@ async function seedIfEmpty() {
       listingType: 'sell',
       description:
         'Clean Pixel 8 with 7 years of OS updates remaining. Amazing camera and crisp 120Hz OLED display. Minor micro-wear on bottom edge only.',
-      images: ['/assets/gadgets/pixel-1.svg'],
+      images: ['/assets/gadgets/pixel-1.jpg'],
       university: 'MIT',
       exchangeAvailable: true,
       exchangePreference: 'Trade for iPad Air or Mirrorless Lens.',
@@ -320,7 +411,7 @@ async function seedIfEmpty() {
       listingType: 'sell',
       description:
         'Ultra-thin Linux/Windows laptop for software engineering labs. Crisp OLED touch panel and thunderbolt 4 ports.',
-      images: ['/assets/gadgets/dell-1.svg'],
+      images: ['/assets/gadgets/dell-1.jpg'],
       university: 'UC Berkeley',
       exchangeAvailable: false,
       exchangePreference: '',
@@ -457,7 +548,7 @@ async function seedIfEmpty() {
       link: `/messages?conversationId=${conv1._id}`
     },
     {
-      user: users[3]._id,
+      user: adminUser._id,
       type: 'approval',
       title: 'Listing Pending Approval',
       message: 'Liam Patel submitted "Dell XPS 13 OLED" for marketplace review.',
@@ -490,4 +581,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { seedIfEmpty };
+module.exports = { seedIfEmpty, ensureDefaultAdmin };

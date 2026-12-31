@@ -5,6 +5,7 @@ const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const { createApp } = require('../src/app');
 const { seedIfEmpty } = require('../src/seed/seedData');
+const User = require('../src/models/User');
 
 let mongod;
 let app;
@@ -82,6 +83,10 @@ describe('Campus Gadget Hub API Integration Tests', () => {
     assert.equal(res.status, 200);
     assert.ok(res.body.gadgets.length >= 1);
     assert.ok(res.body.gadgets[0].title.includes('MacBook'));
+    assert.equal(res.body.gadgets[0].images[0], '/assets/gadgets/macbook-1.jpg');
+
+    const imgRes = await request(app).get('/assets/gadgets/macbook-1.jpg');
+    assert.equal(imgRes.status, 200);
   });
 
   it('Creates, updates, wishlists, and exchanges a gadget', async () => {
@@ -143,5 +148,45 @@ describe('Campus Gadget Hub API Integration Tests', () => {
       .set('Authorization', `Bearer ${adminToken}`);
     assert.equal(allowed.status, 200);
     assert.ok(allowed.body.stats.totalStudents >= 3);
+  });
+
+  it('Allows Vercel deployment origin with X-Forwarded-For proxy headers', async () => {
+    const vercelOrigin = 'https://student-gadgets-exchange.vercel.app';
+    const loginRes = await request(app)
+      .post('/api/auth/login')
+      .set('Origin', vercelOrigin)
+      .set('X-Forwarded-For', '203.0.113.42')
+      .send({
+        email: 'admin@campusgadgethub.edu',
+        password: 'Admin123!'
+      });
+    assert.equal(loginRes.status, 200);
+    assert.equal(loginRes.headers['access-control-allow-origin'], vercelOrigin);
+    assert.equal(loginRes.body.user.role, 'admin');
+
+    const overviewRes = await request(app)
+      .get('/api/admin/overview')
+      .set('Origin', vercelOrigin)
+      .set('X-Forwarded-For', '203.0.113.42')
+      .set('Authorization', `Bearer ${loginRes.body.token}`);
+    assert.equal(overviewRes.status, 200);
+  });
+
+  it('Restores missing admin account when categories exist and handles concurrent seeding', async () => {
+    await User.deleteOne({ email: 'admin@campusgadgethub.edu' });
+
+    await Promise.all([seedIfEmpty(), seedIfEmpty(), seedIfEmpty()]);
+
+    const restoredAdmin = await User.findOne({ email: 'admin@campusgadgethub.edu' });
+    assert.ok(restoredAdmin);
+    assert.equal(restoredAdmin.role, 'admin');
+    assert.equal(restoredAdmin.status, 'active');
+
+    const loginRes = await request(app).post('/api/auth/login').send({
+      email: 'admin@campusgadgethub.edu',
+      password: 'Admin123!'
+    });
+    assert.equal(loginRes.status, 200);
+    assert.equal(loginRes.body.user.role, 'admin');
   });
 });

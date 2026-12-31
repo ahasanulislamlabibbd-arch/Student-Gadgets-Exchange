@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 420" width="600" height="420">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#172554"/>
+      <stop offset="100%" stop-color="#1E1B4B"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="100%" stop-color="#7C3AED"/>
+    </linearGradient>
+  </defs>
+  <rect width="600" height="420" fill="url(#bg)"/>
+  <circle cx="510" cy="70" r="110" fill="#60A5FA" fill-opacity="0.12"/>
+  <circle cx="90" cy="350" r="130" fill="#7C3AED" fill-opacity="0.14"/>
+  <rect x="235" y="80" width="130" height="240" rx="24" fill="#0F172A" stroke="#60A5FA" stroke-width="4"/><rect x="249" y="102" width="102" height="196" rx="12" fill="url(#screen)"/><rect x="282" y="90" width="36" height="6" rx="3" fill="#334155"/>
+  <text x="300" y="362" text-anchor="middle" font-family="Inter, Segoe UI, sans-serif" font-size="18" font-weight="700" fill="#F8FAFC">Google Pixel 8</text>
+  <text x="300" y="388" text-anchor="middle" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="500" fill="#CBD5E1">128GB Obsidian • Mint Condition</text>
+</svg>

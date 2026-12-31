@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 420" width="600" height="420">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1D3A"/>
+      <stop offset="100%" stop-color="#2E1065"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#7C3AED"/>
+    </linearGradient>
+  </defs>
+  <rect width="600" height="420" fill="url(#bg)"/>
+  <circle cx="510" cy="70" r="110" fill="#38BDF8" fill-opacity="0.12"/>
+  <circle cx="90" cy="350" r="130" fill="#7C3AED" fill-opacity="0.14"/>
+  <path d="M210 215 C210 130, 390 130, 390 215" fill="none" stroke="#38BDF8" stroke-width="14" stroke-linecap="round"/><rect x="190" y="195" width="44" height="86" rx="20" fill="#0F172A" stroke="#38BDF8" stroke-width="4"/><rect x="366" y="195" width="44" height="86" rx="20" fill="#0F172A" stroke="#38BDF8" stroke-width="4"/>
+  <text x="300" y="362" text-anchor="middle" font-family="Inter, Segoe UI, sans-serif" font-size="18" font-weight="700" fill="#F8FAFC">Sony WH-1000XM5</text>
+  <text x="300" y="388" text-anchor="middle" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="500" fill="#CBD5E1">Active Noise Cancelling</text>
+</svg>

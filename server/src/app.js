@@ -19,6 +19,7 @@ const adminRoutes = require('./routes/adminRoutes');
 
 function createApp() {
   const app = express();
+  app.set('trust proxy', 1);
 
   app.use(
     helmet({
@@ -27,8 +28,14 @@ function createApp() {
   );
 
   const allowedOrigins = process.env.CLIENT_URL
-    ? process.env.CLIENT_URL.split(',').map((o) => o.trim())
+    ? process.env.CLIENT_URL.split(',').map((o) => o.trim()).filter(Boolean)
     : [];
+
+  for (const host of [process.env.VERCEL_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]) {
+    if (host) {
+      allowedOrigins.push(host.startsWith('http') ? host : `https://${host}`);
+    }
+  }
 
   app.use(
     cors({
@@ -36,7 +43,8 @@ function createApp() {
         if (
           !origin ||
           allowedOrigins.includes(origin) ||
-          /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
+          /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) ||
+          /^https:\/\/[a-z0-9.-]+\.vercel\.app$/i.test(origin)
         ) {
           return callback(null, true);
         }

@@ -1,26 +1,26 @@
 {
-  "name": "campus-gadget-hub-client",
-  "private": true,
+  "name": "campus-gadget-hub",
   "version": "1.0.0",
-  "type": "module",
+  "private": true,
+  "description": "Campus Gadget Hub - Student Gadget Exchange & Management System",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview"
+    "install:all": "npm --prefix server install && npm --prefix client install",
+    "dev": "node dev.js",
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "build": "npm --prefix client run build",
+    "build:client": "npm --prefix client run build",
+    "test:server": "npm --prefix server test"
   },
   "dependencies": {
-    "axios": "^1.7.7",
-    "campus-gadget-hub": "file:..",
-    "lucide-react": "^0.453.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "react-router-dom": "^6.27.0",
-    "recharts": "^2.13.0"
-  },
-  "devDependencies": {
-    "@vitejs/plugin-react": "^4.3.2",
-    "autoprefixer": "^10.4.20",
-    "postcss": "^8.4.47",
-    "tailwindcss": "^3.4.14"
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "express-rate-limit": "^7.4.0",
+    "helmet": "^7.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.5.1",
+    "multer": "^1.4.5-lts.1"
   }
 }

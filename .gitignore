@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+server/node_modules/
+client/node_modules/
+
+# Environment variables (keep .env.example only)
+.env
+server/.env
+client/.env
+*.env.local
+
+# Build & generated outputs
+client/dist/
+server/uploads/*
+!server/uploads/.gitkeep
+server/public-assets/
+*.log
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

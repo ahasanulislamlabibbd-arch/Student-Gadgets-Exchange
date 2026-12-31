@@ -35,6 +35,9 @@ function buildGadgetSvg({ title, subtitle, bg1, bg2, accent, iconType }) {
 }
 
 function ensureGadgetAssets() {
+  if (process.env.VERCEL) {
+    return;
+  }
   const targetDir = path.join(__dirname, '..', '..', 'public-assets', 'gadgets');
   if (!fs.existsSync(targetDir)) {
     fs.mkdirSync(targetDir, { recursive: true });
